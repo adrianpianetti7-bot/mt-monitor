@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MT Monitor</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0d18;--panel:#10162b;--panel2:#121933;--cell:#161e3a;--line:#1f2742;--line2:#2c3760;--ink:#e8ecf8;--mute:#9aa3bd;--blue:#1240e0;--g:#3ddc97;--y:#ffc24a;--r:#ff7b7b;--rd:#ff5c5c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
+h1,h2,.sg{font-family:"Space Grotesk",Inter,sans-serif}
+.num{font-variant-numeric:tabular-nums}
+button{font:600 14px Inter,sans-serif;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+.hidden{display:none!important}
+.pulse{animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none}}
+
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:14px max(3vw,16px);background:var(--blue);color:#fff}
+.brand{display:flex;align-items:center;gap:12px;font:700 20px "Space Grotesk",sans-serif}
+.hdr-r{display:flex;flex-wrap:wrap;align-items:center;gap:14px;font-size:14px}
+.live{display:flex;align-items:center;gap:8px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--g);flex:none}
+.pill-btn{min-height:40px;padding:6px 14px;border-radius:999px;border:0;background:rgba(255,255,255,.16);color:#fff}
+
+main{max-width:1400px;margin:0 auto;padding:28px max(3vw,16px) 48px;display:flex;flex-direction:column;gap:22px}
+.top{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px}
+h1{margin:0;font-weight:600;font-size:clamp(28px,3.4vw,40px);line-height:1.05}
+.sub{margin:8px 0 0;color:var(--mute)}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.fbtn{min-height:44px;padding:10px 18px;border-radius:10px;border:1px solid var(--line2);background:transparent;color:var(--ink);font-size:15px}
+.fbtn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+
+.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
+.kpi{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:20px}
+.kpi .l{color:var(--mute);font-size:13px}
+.kpi .v{font:600 clamp(26px,2.6vw,36px)/1.2 "Space Grotesk",sans-serif;white-space:nowrap}
+.kpi .v.small{font-size:22px}
+.kpi .s{font-size:13px;color:var(--mute)}
+.lights{display:flex;flex-direction:column;gap:8px;padding:16px 20px}
+.lrow{display:grid;grid-template-columns:16px minmax(0,1fr);gap:10px;align-items:start;font-size:14px}
+.ldot{width:12px;height:12px;margin-top:5px;border-radius:50%}
+
+.err{padding:14px 18px;border-radius:12px;background:#3a1218;border:1px solid var(--rd);color:#ffd0d0}
+
+.body{display:flex;flex-wrap:wrap;gap:18px;align-items:start}
+.cards{flex:999 1 720px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:14px}
+.card.yellow{border-color:#7a5a1c}.card.red{border-color:var(--rd)}
+.chead{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:start}
+.light{width:16px;height:16px;margin-top:6px;border-radius:50%}
+.green .light,.ld-green{background:var(--g);box-shadow:0 0 0 5px rgba(61,220,151,.18)}
+.yellow .light,.ld-yellow{background:var(--y);box-shadow:0 0 0 5px rgba(255,194,74,.2)}
+.red .light,.ld-red{background:var(--rd);box-shadow:0 0 0 5px rgba(255,92,92,.22)}
+.cname{font:600 20px/1.2 "Space Grotesk",sans-serif;overflow-wrap:anywhere}
+.cdet{color:var(--mute);font-size:13px}
+.icon-btn{width:44px;height:44px;border-radius:10px;border:1px solid var(--line2);background:transparent;color:#c3d0ff;display:flex;align-items:center;justify-content:center}
+.chip{align-self:start;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:600}
+.green .chip{background:#0f3a2a;color:var(--g)}.yellow .chip{background:#3d2f0c;color:var(--y)}.red .chip{background:#3a1218;color:var(--r)}
+.checks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.chk{background:var(--cell);border-radius:10px;padding:8px 10px}
+.chk .l{color:var(--mute);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chk .v{display:flex;align-items:center;gap:6px;font-weight:600;font-size:15px}
+.ok{color:var(--g)}.bad{color:var(--r)}.unk{color:var(--mute)}
+.rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;font-size:14px}
+.rows .k{color:var(--mute)}.rows .n{text-align:right;white-space:nowrap}
+.spark{width:100%;height:40px;display:block}
+.edit label{display:block;font-size:12px;color:var(--mute)}
+.edit input{width:100%;min-height:40px;margin-top:4px;padding:8px 10px;border-radius:8px;border:1px solid #3a4a8a;background:var(--bg);color:var(--ink);font:16px Inter,sans-serif}
+.edit .acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.b-pri{min-height:40px;padding:8px 14px;border-radius:8px;border:0;background:var(--blue);color:#fff}
+.b-sec{min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid var(--line2);background:transparent;color:var(--ink)}
+.empty{padding:24px;color:var(--mute);border:1px dashed var(--line2);border-radius:14px}
+
+aside{flex:1 1 340px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:14px}
+.ihead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+h2{margin:0;display:flex;align-items:center;gap:10px;font-weight:600;font-size:22px}
+.badge{min-width:26px;padding:2px 8px;border-radius:999px;background:var(--blue);color:#fff;font:600 13px Inter,sans-serif;text-align:center}
+.msgs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.msg{background:var(--cell);border:1px solid #24305a;border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:start}
+.msg .t{display:flex;align-items:center;gap:8px;font-weight:600}
+.msg .a{font:600 22px "Space Grotesk",sans-serif;color:var(--g)}
+.msg .a span{display:block;font:500 13px Inter,sans-serif;color:#c3cbe0}
+.msg .w{color:var(--mute);font-size:13px}
+.b-read{min-height:40px;padding:8px 12px;border-radius:8px;border:0;background:var(--ink);color:var(--bg);white-space:nowrap}
+
+.login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.lbox{width:100%;max-width:400px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:28px;display:flex;flex-direction:column;gap:14px}
+.lbox h1{font-size:30px}
+.lbox label{font-size:13px;color:var(--mute)}
+.lbox input{width:100%;min-height:44px;padding:10px 12px;border-radius:10px;border:1px solid var(--line2);background:var(--bg);color:var(--ink);font:16px Inter,sans-serif;margin-top:4px}
+.lbox .b-pri{min-height:46px;font-size:16px}
+.lerr{color:var(--r);font-size:14px;min-height:1.2em}
+</style>
+</head>
+<body>
+
+<section id="login" class="login hidden" aria-label="Entrar">
+  <form class="lbox" id="lform">
+    <div class="brand" style="color:var(--ink)"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#6f8dff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>MT Monitor</div>
+    <h1>Entrar</h1>
+    <div><label for="em">Email</label><input id="em" type="email" autocomplete="username" required></div>
+    <div><label for="pw">Contraseña</label><input id="pw" type="password" autocomplete="current-password" required></div>
+    <button class="b-pri" type="submit" id="lbtn">Entrar</button>
+    <div class="lerr" id="lerr" role="alert"></div>
+  </form>
+</section>
+
+<div id="app" class="hidden">
+<header>
+  <div class="brand"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>MT Monitor</div>
+  <div class="hdr-r">
+    <span class="live"><span class="dot pulse" id="ldot"></span><span id="ltxt">Conectando…</span></span>
+    <button class="pill-btn" id="logout" type="button">Salir</button>
+  </div>
+</header>
+<main>
+  <div class="top">
+    <div><h1 id="headline">Cargando cuentas…</h1><p class="sub" id="subline"></p></div>
+    <div class="filters" role="group" aria-label="Filtrar cuentas">
+      <button class="fbtn" type="button" data-filter="all" aria-pressed="true" id="fAll">Todas</button>
+      <button class="fbtn" type="button" data-filter="issues" aria-pressed="false" id="fIss">En rojo o amarillo</button>
+    </div>
+  </div>
+  <div id="err" class="err hidden" role="alert"></div>
+  <section class="summary" aria-label="Resumen" id="summary"></section>
+  <div class="body">
+    <section class="cards" aria-label="Cuentas" id="cards"></section>
+    <aside aria-label="Novedades">
+      <div class="ihead">
+        <h2>Novedades <span class="badge num" id="unread">0</span></h2>
+        <button class="b-sec hidden" type="button" id="readAll">Marcar todo como leído</button>
+      </div>
+      <p style="margin:0;color:var(--mute);font-size:13px">Cada día a las 8:00, un aviso por cada cuenta que cerró más de +500 (en su moneda) en las 24 h anteriores. Se acumulan hasta que los marcas como leídos.</p>
+      <ol class="msgs" id="msgs"></ol>
+      <div class="empty hidden" id="noMsgs" style="text-align:center">No tienes novedades sin leer.</div>
+    </aside>
+  </div>
+</main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+{
+const SUPABASE_URL = 'https://lnokrdhxlngzucnfmydh.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_g0qanpcYaO6gqeAuHUWa6g_6mgCpWMw';   // clave publica
+const STALE_SEC    = 120;     // sin datos durante 2 min = luz roja
+const POLL_MS      = 10000;   // refresco del estado
+const HIST_MS      = 300000;  // refresco de las curvas de equity
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const NF = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
+const SYM = { USD: '$', EUR: '€', GBP: '£', JPY: '¥' };
+const money = (v, cur, sign) => { const n = Number(v) || 0; return (sign && n > 0 ? '+' : '') + (n < 0 ? '−' : '') + NF.format(Math.abs(n)) + ' ' + (SYM[cur] || cur || ''); };
+const ago = (sec) => sec < 60 ? 'hace ' + Math.max(0, Math.round(sec)) + ' s' : sec < 3600 ? 'hace ' + Math.round(sec / 60) + ' min' : sec < 86400 ? 'hace ' + Math.round(sec / 3600) + ' h' : 'hace ' + Math.round(sec / 86400) + ' días';
+const ICON_OK  = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
+const ICON_BAD = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const ICON_PEN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
+
+let sb = null;
+const S = { accounts: [], hist: {}, inbox: [], filter: 'all', editing: null, lastOk: 0, timers: [] };
+try { S.filter = localStorage.getItem('mtm-filter') || 'all'; } catch (e) {}
+
+function nameOf(a) { return a.alias || a.label || a.company || ('Cuenta ' + a.login); }
+
+function statusOf(a) {
+  const age = (Date.now() - new Date(a.last_seen).getTime()) / 1000;
+  if (age > STALE_SEC) return { l: 'red', text: 'Sin datos ' + ago(age).replace('hace', 'desde hace'), stale: true, age };
+  if (!a.algo) return { l: 'red', text: 'Algo Trading OFF', age };
+  const p = [];
+  if (!a.connected) p.push('Sin conexión con el bróker');
+  if (a.eas_expected > 0 && a.eas_loaded < a.eas_expected) { const f = a.eas_expected - a.eas_loaded; p.push(f === 1 ? 'Falta 1 EA' : 'Faltan ' + f + ' EAs'); }
+  if (p.length) return { l: 'yellow', text: p.join(' · '), age };
+  return { l: 'green', text: 'Todo OK', age };
+}
+
+function spark(id, stale) {
+  const pts = (S.hist[id] || []).map((h) => Number(h.equity));
+  const color = stale ? '#5a6488' : '#6f8dff';
+  let d;
+  if (pts.length < 2) d = '0,15 120,15';
+  else {
+    const mn = Math.min(...pts), mx = Math.max(...pts), r = (mx - mn) || 1;
+    d = pts.map((v, i) => (i * 120 / (pts.length - 1)).toFixed(1) + ',' + (27 - (v - mn) / r * 24).toFixed(1)).join(' ');
+  }
+  return '<svg class="spark" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true"><polyline points="' + d + '" fill="none" stroke="' + color + '" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>';
+}
+
+function chk(label, val, cls) {
+  const ic = cls === 'ok' ? ICON_OK : cls === 'bad' ? ICON_BAD : '';
+  return '<div class="chk"><div class="l">' + label + '</div><div class="v ' + cls + '">' + ic + esc(val) + '</div></div>';
+}
+
+function cardHtml(a) {
+  const st = statusOf(a), cur = a.currency;
+  const ed = S.editing === a.id;
+  const eas = a.eas_expected > 0 ? a.eas_loaded + '/' + a.eas_expected : String(a.eas_loaded ?? '—');
+  const easBad = a.eas_expected > 0 && a.eas_loaded < a.eas_expected;
+  const checks = st.stale
+    ? chk('Conexión', '—', 'unk') + chk('Algo Trading', '—', 'unk') + chk('EAs', '—', 'unk')
+    : chk('Conexión', a.connected ? 'OK' : 'NO', a.connected ? 'ok' : 'bad') +
+      chk('Algo Trading', a.algo ? 'ON' : 'OFF', a.algo ? 'ok' : 'bad') +
+      chk('EAs', eas, easBad ? 'bad' : 'ok');
+  const fl = Number(a.floating) || 0, td = Number(a.closed_today) || 0;
+  const head = ed
+    ? '<div class="edit"><label for="al-' + esc(a.id) + '">Tu nombre para esta cuenta</label>' +
+      '<input id="al-' + esc(a.id) + '" value="' + esc(a.alias || '') + '" placeholder="' + esc(a.label || a.company || '') + '" maxlength="60">' +
+      '<div class="acts"><button class="b-pri" type="button" data-act="save" data-id="' + esc(a.id) + '">Guardar</button>' +
+      '<button class="b-sec" type="button" data-act="cancel">Cancelar</button></div></div>'
+    : '<div class="cname">' + esc(nameOf(a)) + '</div>';
+  return '<article class="card ' + st.l + '">' +
+    '<div class="chead"><span class="light" role="img" aria-label="Luz ' + ({ green: 'verde', yellow: 'amarilla', red: 'roja' }[st.l]) + '"></span>' +
+    '<div>' + head +
+    '<div class="cdet num" style="margin-top:4px">Cuenta ' + esc(a.login) + ' · ' + esc(a.server) + (a.company ? ' · ' + esc(a.company) : '') + '</div>' +
+    '<div class="cdet">' + (a.vps ? esc(a.vps) + ' · ' : '') + 'visto ' + ago(st.age) + '</div></div>' +
+    (ed ? '<span></span>' : '<button class="icon-btn" type="button" data-act="edit" data-id="' + esc(a.id) + '" aria-label="Renombrar ' + esc(nameOf(a)) + '">' + ICON_PEN + '</button>') +
+    '</div>' +
+    '<div class="chip">' + esc(st.text) + '</div>' +
+    '<div class="checks">' + checks + '</div>' +
+    '<div class="rows num">' +
+      '<div class="k">Balance</div><div class="n">' + money(a.balance, cur) + '</div>' +
+      '<div class="k">Equity</div><div class="n">' + money(a.equity, cur) + '</div>' +
+      '<div class="k">Flotante</div><div class="n" style="font-weight:600;color:' + (fl > 0 ? 'var(--g)' : fl < 0 ? 'var(--r)' : 'var(--mute)') + '">' + money(fl, cur, true) + '</div>' +
+      '<div class="k">Posiciones</div><div class="n">' + esc(a.positions ?? 0) + '</div>' +
+      '<div class="k">Cerrado hoy</div><div class="n" style="font-weight:600;color:' + (td > 0 ? 'var(--g)' : td < 0 ? 'var(--r)' : 'var(--mute)') + '">' + money(td, cur, true) + '</div>' +
+    '</div>' + spark(a.id, st.stale) + '</article>';
+}
+
+function byCurrency(list, field) {
+  const m = {};
+  list.forEach((a) => { const c = a.currency || '?'; m[c] = (m[c] || 0) + (Number(a[field]) || 0); });
+  return Object.entries(m).sort((x, y) => y[1] - x[1]);
+}
+
+function render(force) {
+  const acc = S.accounts.map((a) => ({ a, st: statusOf(a) }));
+  const red = acc.filter((x) => x.st.l === 'red'), yel = acc.filter((x) => x.st.l === 'yellow'), grn = acc.filter((x) => x.st.l === 'green');
+  const n = acc.length;
+  const plural = (k, w) => k + ' ' + (k === 1 ? w : w + 's');
+
+  $('headline').textContent = n === 0 ? 'Aún no hay cuentas' :
+    (red.length + yel.length === 0) ? 'Todas las cuentas en verde' :
+    [red.length ? plural(red.length, 'cuenta') + ' en rojo' : '', yel.length ? (red.length ? yel.length : plural(yel.length, 'cuenta')) + ' en amarillo' : ''].filter(Boolean).join(' y ');
+  const vpsN = new Set(S.accounts.map((a) => a.vps).filter(Boolean)).size;
+  $('subline').textContent = n === 0 ? 'Instala MT Monitor con Dashboard = true en cada MetaTrader.' : plural(n, 'cuenta') + ' MetaTrader' + (vpsN ? ' en ' + vpsN + ' VPS' : '');
+  $('fAll').textContent = 'Todas (' + n + ')';
+  $('fIss').textContent = 'En rojo o amarillo (' + (red.length + yel.length) + ')';
+  $('fAll').setAttribute('aria-pressed', S.filter === 'all');
+  $('fIss').setAttribute('aria-pressed', S.filter === 'issues');
+
+  const eq = byCurrency(S.accounts, 'equity'), flt = byCurrency(S.accounts, 'floating');
+  const pos = S.accounts.reduce((s, a) => s + (Number(a.positions) || 0), 0);
+  const algoOn = acc.filter((x) => !x.st.stale && x.a.algo).length;
+  const fltColor = (v) => v > 0 ? 'var(--g)' : v < 0 ? 'var(--r)' : 'var(--ink)';
+  const big = eq.length > 1 ? ' small' : '';
+  const reason = (x) => esc(nameOf(x.a)) + ' (' + esc(x.st.text) + ')';
+  $('summary').innerHTML =
+    '<div class="kpi"><div class="l">Equity total</div>' + (eq.length ? eq.map(([c, v]) => '<div class="v num' + big + '">' + money(v, c) + '</div>').join('') : '<div class="v">—</div>') + '<div class="s">Suma de ' + plural(n, 'cuenta') + '</div></div>' +
+    '<div class="kpi"><div class="l">Flotante total</div>' + (flt.length ? flt.map(([c, v]) => '<div class="v num' + big + '" style="color:' + fltColor(v) + '">' + money(v, c, true) + '</div>').join('') : '<div class="v">—</div>') + '<div class="s">' + plural(pos, 'posición').replace('posicións', 'posiciones') + ' abiertas</div></div>' +
+    '<div class="kpi"><div class="l">Algo Trading</div><div style="display:flex;flex-wrap:wrap;gap:4px 22px;align-items:baseline"><span class="v num" style="color:var(--g)">' + algoOn + ' <span style="font-size:16px">activos</span></span><span class="v num" style="color:var(--r)">' + (n - algoOn) + ' <span style="font-size:16px">desactivados</span></span></div><div class="s">Sin datos cuenta como desactivado</div></div>' +
+    '<div class="kpi lights">' +
+      '<div class="lrow"><span class="ldot ld-red"></span><div><strong>En rojo · ' + red.length + '</strong><br><span style="color:var(--mute)">' + (red.map(reason).join(', ') || 'Ninguna') + '</span></div></div>' +
+      '<div class="lrow"><span class="ldot ld-yellow"></span><div><strong>En amarillo · ' + yel.length + '</strong><br><span style="color:var(--mute)">' + (yel.map(reason).join(', ') || 'Ninguna') + '</span></div></div>' +
+      '<div class="lrow"><span class="ldot ld-green"></span><div><strong>En verde · ' + grn.length + '</strong><br><span style="color:var(--mute)">' + (grn.map((x) => esc(nameOf(x.a))).join(', ') || 'Ninguna') + '</span></div></div>' +
+    '</div>';
+
+  if (!S.editing || force) {
+    const order = { red: 0, yellow: 1, green: 2 };
+    const shown = acc.filter((x) => S.filter === 'all' || x.st.l !== 'green')
+      .sort((x, y) => order[x.st.l] - order[y.st.l] || nameOf(x.a).localeCompare(nameOf(y.a)));
+    $('cards').innerHTML = shown.length ? shown.map((x) => cardHtml(x.a)).join('') :
+      '<div class="empty">' + (n === 0 ? 'Cuando un MetaTrader con MT Monitor (Dashboard = true) envíe su primer estado, aparecerá aquí.' : 'Todas las cuentas están en verde.') + '</div>';
+  }
+
+  const fmtDay = (d) => new Date(d + 'T12:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+  const fmtWhen = (t) => new Date(t).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const byId = Object.fromEntries(S.accounts.map((a) => [a.id, a]));
+  $('msgs').innerHTML = S.inbox.map((m) => {
+    const a = byId[m.account_id];
+    return '<li class="msg"><div><div class="t"><span class="dot" style="width:8px;height:8px;background:#6f8dff"></span>' + esc(a ? nameOf(a) : m.account_id) + ' superó +500</div>' +
+      '<div class="a num">' + money(m.amount, m.currency, true) + ' <span>cerrado el ' + esc(fmtDay(m.day)) + ' (8:00 a 8:00)</span></div>' +
+      '<div class="w">Aviso del ' + esc(fmtWhen(m.created_at)) + '</div></div>' +
+      '<button class="b-read" type="button" data-act="read" data-id="' + esc(m.id) + '">Leído</button></li>';
+  }).join('');
+  $('unread').textContent = S.inbox.length;
+  $('noMsgs').classList.toggle('hidden', S.inbox.length > 0);
+  $('readAll').classList.toggle('hidden', S.inbox.length === 0);
+  tick();
+}
+
+function tick() {
+  if (!S.lastOk) return;
+  const age = (Date.now() - S.lastOk) / 1000;
+  $('ltxt').textContent = age < 30 ? 'En vivo · actualizado ' + ago(age) : 'Sin conexión con la base de datos · última actualización ' + ago(age);
+  $('ldot').style.background = age < 30 ? 'var(--g)' : 'var(--rd)';
+}
+
+function showErr(msg) { const e = $('err'); e.textContent = msg; e.classList.toggle('hidden', !msg); }
+
+async function loadState() {
+  const [a, i] = await Promise.all([
+    sb.from('accounts').select('*'),
+    sb.from('inbox').select('*').is('read_at', null).order('created_at', { ascending: false })
+  ]);
+  if (a.error) throw a.error;
+  if (i.error) throw i.error;
+  S.accounts = a.data || [];
+  S.inbox = i.data || [];
+}
+
+async function loadHist() {
+  const since = new Date(Date.now() - 24 * 3600e3).toISOString();
+  const all = [];
+  for (let from = 0; from < 20000; from += 1000) {
+    const r = await sb.from('equity_history').select('account_id,ts,equity').gte('ts', since).order('ts').range(from, from + 999);
+    if (r.error) throw r.error;
+    all.push(...r.data);
+    if (r.data.length < 1000) break;
+  }
+  const h = {};
+  all.forEach((x) => { (h[x.account_id] = h[x.account_id] || []).push(x); });
+  S.hist = h;
+}
+
+async function refresh(withHist) {
+  try {
+    if (withHist) await loadHist();
+    await loadState();
+    S.lastOk = Date.now();
+    showErr('');
+    if (S.accounts.length === 0) {
+      const r = await sb.rpc('is_admin');
+      if (!r.error && r.data === false) showErr('Tu usuario ha iniciado sesión, pero no tiene acceso a las cuentas. Añade tu email en private.admins (ver README).');
+    }
+  } catch (e) {
+    showErr('No se pudo leer la base de datos: ' + (e.message || e));
+  }
+  render();
+}
+
+function start() {
+  $('login').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  S.timers.forEach(clearInterval);
+  S.timers = [setInterval(() => refresh(false), POLL_MS), setInterval(() => refresh(true), HIST_MS), setInterval(tick, 1000)];
+  refresh(true);
+}
+
+function showLogin(msg) {
+  S.timers.forEach(clearInterval);
+  S.timers = [];
+  $('app').classList.add('hidden');
+  $('login').classList.remove('hidden');
+  $('lerr').textContent = msg || '';
+}
+
+document.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  if (b.dataset.filter) {
+    S.filter = b.dataset.filter;
+    try { localStorage.setItem('mtm-filter', S.filter); } catch (e) {}
+    render();
+    return;
+  }
+  const act = b.dataset.act, id = b.dataset.id;
+  if (act === 'edit') {
+    S.editing = id; render(true);
+    const inp = document.getElementById('al-' + id);
+    if (inp) { inp.focus(); inp.select(); }
+  } else if (act === 'cancel') {
+    S.editing = null; render();
+  } else if (act === 'save') {
+    const inp = document.getElementById('al-' + id);
+    const val = inp ? inp.value.trim() : '';
+    b.disabled = true;
+    const r = await sb.rpc('set_alias', { p_id: id, p_alias: val });
+    if (r.error) { showErr('No se pudo guardar el nombre: ' + r.error.message); b.disabled = false; return; }
+    const a = S.accounts.find((x) => x.id === id);
+    if (a) a.alias = val || null;
+    S.editing = null; render();
+  } else if (act === 'read') {
+    b.disabled = true;
+    const r = await sb.rpc('mark_read', { p_id: Number(id) });
+    if (r.error) { showErr('No se pudo marcar como leído: ' + r.error.message); b.disabled = false; return; }
+    S.inbox = S.inbox.filter((m) => String(m.id) !== id); render();
+  }
+});
+
+document.addEventListener('keydown', (ev) => {
+  if (!S.editing || !ev.target.matches('.edit input')) return;
+  if (ev.key === 'Enter') document.querySelector('[data-act="save"]').click();
+  if (ev.key === 'Escape') { S.editing = null; render(); }
+});
+
+$('readAll').addEventListener('click', async () => {
+  const r = await sb.rpc('mark_all_read');
+  if (r.error) { showErr('No se pudo marcar como leído: ' + r.error.message); return; }
+  S.inbox = []; render();
+});
+
+$('logout').addEventListener('click', async () => { await sb.auth.signOut(); showLogin(); });
+
+$('lform').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  $('lbtn').disabled = true; $('lerr').textContent = '';
+  const r = await sb.auth.signInWithPassword({ email: $('em').value.trim(), password: $('pw').value });
+  $('lbtn').disabled = false;
+  if (r.error) { $('lerr').textContent = 'No se pudo entrar: revisa el email y la contraseña.'; return; }
+  $('pw').value = '';
+  start();
+});
+
+(async () => {
+  if (!window.supabase) { showLogin('No se pudo cargar la librería de Supabase. Revisa tu conexión y recarga.'); return; }
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') showLogin(); });
+  const { data } = await sb.auth.getSession();
+  if (data && data.session) start(); else showLogin();
+})();
+}
+</script>
+</body>
+</html>
