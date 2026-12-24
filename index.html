@@ -95,6 +95,27 @@ h2{margin:0;display:flex;align-items:center;gap:10px;font-weight:600;font-size:2
 .lbox input{width:100%;min-height:44px;padding:10px 12px;border-radius:10px;border:1px solid var(--line2);background:var(--bg);color:var(--ink);font:16px Inter,sans-serif;margin-top:4px}
 .lbox .b-pri{min-height:46px;font-size:16px}
 .lerr{color:var(--r);font-size:14px;min-height:1.2em}
+.sparkbtn{display:block;width:100%;padding:8px 10px;border-radius:12px;border:1px solid var(--line2);background:var(--panel2);color:#c3d0ff;text-align:left}
+.sparkbtn:hover{border-color:#4a5ba0}
+.sparkcap{display:flex;justify-content:space-between;gap:8px;margin-top:4px;font:600 12.5px Inter,sans-serif}
+body.lock{overflow:hidden}
+.modal{position:fixed;inset:0;background:rgba(5,7,14,.8);z-index:50;overflow:auto;padding:24px max(2vw,10px)}
+.mbox{max-width:1200px;margin:0 auto;background:var(--panel);border:1px solid var(--line2);border-radius:18px;padding:22px;display:flex;flex-direction:column;gap:16px}
+.mhead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:start}
+.mhead h2{font-size:26px}
+.ranges{display:flex;gap:4px;padding:4px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+.rbtn{min-width:48px;min-height:40px;padding:6px 12px;border-radius:8px;border:0;background:transparent;color:#c3cbe0}
+.rbtn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.mstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:10px}
+.mstat{background:var(--cell);border-radius:12px;padding:12px 14px}.mstat .l{color:var(--mute);font-size:12px}.mstat .v{font:600 20px "Space Grotesk",sans-serif;white-space:nowrap}
+.mfig{position:relative;height:min(400px,55vh)}.mfig svg{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:8px 22px;color:#c3cbe0;font-size:13px}.legend span{display:flex;align-items:center;gap:8px}
+.tscroll{overflow-x:auto}
+.tt{width:100%;min-width:820px;border-collapse:separate;border-spacing:0;font-size:14px}
+.tt th,.tt td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+.tt thead th{color:var(--mute);font-weight:500;font-size:12.5px;background:var(--panel2)}
+.tt tfoot td,.tt tfoot th{border-bottom:0;border-top:1px solid var(--line2);font-weight:600}
+.tt .r{text-align:right}
 </style>
 </head>
 <body>
@@ -143,6 +164,30 @@ h2{margin:0;display:flex;align-items:center;gap:10px;font-weight:600;font-size:2
 </main>
 </div>
 
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+  <div class="mbox">
+    <div class="mhead">
+      <div><h2 id="mTitle">Cuenta</h2><div class="cdet num" id="mSub"></div></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <div class="ranges" role="group" aria-label="Periodo" id="mRanges">
+          <button class="rbtn" type="button" data-range="30">1M</button><button class="rbtn" type="button" data-range="90">3M</button><button class="rbtn" type="button" data-range="180">6M</button><button class="rbtn" type="button" data-range="365">1A</button><button class="rbtn" type="button" data-range="0">Todo</button>
+        </div>
+        <button class="icon-btn" type="button" id="mClose" aria-label="Cerrar gráfico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+    </div>
+    <div class="mstats" id="mStats"></div>
+    <div class="mfig" id="mFig"><svg id="mSvg" aria-hidden="true"></svg></div>
+    <div class="legend">
+      <span><span style="width:22px;height:3px;background:#6f8dff;border-radius:2px"></span>Balance (operaciones cerradas)</span>
+      <span><span style="width:22px;height:3px;background:#3ddc97;border-radius:2px"></span>Equity real (últimas 24 h)</span>
+      <span><span style="width:14px;height:14px;background:rgba(255,92,92,.4);border-radius:3px"></span>Drawdown (caída desde el máximo)</span>
+      <span><span style="width:12px;height:12px;border-radius:50%;background:#ffc24a"></span>Depósito o retirada</span>
+    </div>
+    <div class="ihead" style="margin-top:6px"><h2 style="font-size:22px" id="tTitle">Últimas 10 operaciones</h2><span class="cdet num" id="tWins"></span></div>
+    <div class="tscroll" id="tWrap"></div>
+  </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 {
@@ -163,7 +208,8 @@ const ICON_BAD = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" st
 const ICON_PEN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
 
 let sb = null;
-const S = { accounts: [], hist: {}, inbox: [], filter: 'all', editing: null, lastOk: 0, timers: [] };
+const S = { accounts: [], hist: {}, inbox: [], filter: 'all', editing: null, lastOk: 0, timers: [], bal: {}, balMap: {}, trades: {}, view: null, range: 0 };
+const BAL_FULL_MS = 1800000, EXTRA_MS = 60000;
 try { S.filter = localStorage.getItem('mtm-filter') || 'all'; } catch (e) {}
 
 function nameOf(a) { return a.alias || a.label || a.company || ('Cuenta ' + a.login); }
@@ -179,16 +225,49 @@ function statusOf(a) {
   return { l: 'green', text: 'Todo OK', age };
 }
 
-function spark(id, stale) {
-  const pts = (S.hist[id] || []).map((h) => Number(h.equity));
-  const color = stale ? '#5a6488' : '#6f8dff';
-  let d;
-  if (pts.length < 2) d = '0,15 120,15';
-  else {
-    const mn = Math.min(...pts), mx = Math.max(...pts), r = (mx - mn) || 1;
-    d = pts.map((v, i) => (i * 120 / (pts.length - 1)).toFixed(1) + ',' + (27 - (v - mn) / r * 24).toFixed(1)).join(' ');
+function seriesOf(a) {
+  const bal = S.bal[a.id] || [];
+  const eq = (S.hist[a.id] || []).map((h) => ({ t: Date.parse(h.ts), b: Number(h.equity), k: 'e' }));
+  const firstEq = eq.length ? eq[0].t : Infinity;
+  const out = bal.filter((p) => p.t < firstEq);
+  out.push(...eq);
+  if (a.equity != null && a.last_seen) out.push({ t: Date.parse(a.last_seen), b: Number(a.equity), k: 'e' });
+  return out.sort((x, y) => x.t - y.t);
+}
+
+// Reduce puntos conservando minimos y maximos (para no perder los drawdowns)
+function bucket(pts, n) {
+  if (pts.length <= n * 2) return pts;
+  const t0 = pts[0].t, span = (pts[pts.length - 1].t - t0) || 1, out = [];
+  let cur = -1, mn = null, mx = null, cash = [];
+  const flush = () => { if (!mn) return; const g = [mn, mx, ...cash].filter((p, i, a) => a.indexOf(p) === i).sort((x, y) => x.t - y.t); out.push(...g); };
+  for (const p of pts) {
+    const b = Math.min(n - 1, Math.floor((p.t - t0) / span * n));
+    if (b !== cur) { flush(); cur = b; mn = mx = p; cash = []; }
+    else { if (p.b < mn.b) mn = p; if (p.b > mx.b) mx = p; }
+    if (p.k === 'c') cash.push(p);
   }
-  return '<svg class="spark" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true"><polyline points="' + d + '" fill="none" stroke="' + color + '" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>';
+  flush();
+  return out;
+}
+
+const fmtDate = (t, y) => new Date(t).toLocaleDateString('es-ES', y ? { day: 'numeric', month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short' });
+
+function spark(a, stale) {
+  const all = seriesOf(a);
+  const pts = bucket(all, 60);
+  const color = stale ? '#5a6488' : '#6f8dff';
+  let d = 'M0,15 L120,15', area = '';
+  if (pts.length >= 2) {
+    const mn = Math.min(...pts.map((p) => p.b)), mx = Math.max(...pts.map((p) => p.b)), r = (mx - mn) || 1;
+    const t0 = pts[0].t, span = (pts[pts.length - 1].t - t0) || 1;
+    d = pts.map((p, i) => (i ? 'L' : 'M') + ((p.t - t0) / span * 120).toFixed(1) + ',' + (27 - (p.b - mn) / r * 24).toFixed(1)).join(' ');
+    area = '<path d="' + d + ' L120,30 L0,30 Z" fill="rgba(111,141,255,0.14)"/>';
+  }
+  const since = (S.bal[a.id] && S.bal[a.id].length) ? 'Desde ' + fmtDate(S.bal[a.id][0].t, true) : 'Últimas 24 h';
+  return '<button class="sparkbtn" type="button" data-act="chart" data-id="' + esc(a.id) + '" aria-label="Ver gráfico de ' + esc(nameOf(a)) + '">' +
+    '<svg class="spark" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true">' + area + '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>' +
+    '<span class="sparkcap"><span>' + esc(since) + '</span><span>Ver gráfico ↗</span></span></button>';
 }
 
 function chk(label, val, cls) {
@@ -228,7 +307,7 @@ function cardHtml(a) {
       '<div class="k">Flotante</div><div class="n" style="font-weight:600;color:' + (fl > 0 ? 'var(--g)' : fl < 0 ? 'var(--r)' : 'var(--mute)') + '">' + money(fl, cur, true) + '</div>' +
       '<div class="k">Posiciones</div><div class="n">' + esc(a.positions ?? 0) + '</div>' +
       '<div class="k">Cerrado hoy</div><div class="n" style="font-weight:600;color:' + (td > 0 ? 'var(--g)' : td < 0 ? 'var(--r)' : 'var(--mute)') + '">' + money(td, cur, true) + '</div>' +
-    '</div>' + spark(a.id, st.stale) + '</article>';
+    '</div>' + spark(a, st.stale) + '</article>';
 }
 
 function byCurrency(list, field) {
@@ -290,7 +369,134 @@ function render(force) {
   $('unread').textContent = S.inbox.length;
   $('noMsgs').classList.toggle('hidden', S.inbox.length > 0);
   $('readAll').classList.toggle('hidden', S.inbox.length === 0);
+  if (S.view) renderChart();
   tick();
+}
+
+
+function openChart(id) {
+  S.view = id;
+  try { S.range = Number(localStorage.getItem('mtm-range') || 0); } catch (e) { S.range = 0; }
+  $('modal').classList.remove('hidden');
+  document.body.classList.add('lock');
+  renderChart();
+  $('mClose').focus();
+}
+
+function closeChart() {
+  const id = S.view;
+  S.view = null;
+  $('modal').classList.add('hidden');
+  document.body.classList.remove('lock');
+  const b = id && document.querySelector('[data-act="chart"][data-id="' + CSS.escape(id) + '"]');
+  if (b) b.focus();
+}
+
+function renderChart() {
+  if (!S.view) return;
+  const a = S.accounts.find((x) => x.id === S.view);
+  if (!a) { closeChart(); return; }
+  const cur = a.currency;
+  const bal = S.bal[a.id] || [];
+  $('mTitle').textContent = nameOf(a);
+  $('mSub').textContent = 'Cuenta ' + a.login + ' · ' + a.server + (bal.length ? ' · desde el ' + fmtDate(bal[0].t, true) : '');
+  document.querySelectorAll('#mRanges .rbtn').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.range) === S.range)));
+
+  const all = seriesOf(a);
+  const tEnd = all.length ? all[all.length - 1].t : Date.now();
+  const sel = S.range ? all.filter((p) => p.t >= tEnd - S.range * 86400e3) : all;
+
+  // drawdown (los depositos y retiradas mueven tambien el maximo)
+  let peak = -Infinity, ddMax = 0, ddNow = 0, flows = 0;
+  sel.forEach((p, i) => {
+    if (p.k === 'c' && i > 0) { const j = p.b - sel[i - 1].b; peak += j; flows += j; }
+    if (p.b > peak) peak = p.b;
+    p.pk = peak;
+    const dd = peak > 0 ? (peak - p.b) / peak : 0;
+    if (dd > ddMax) ddMax = dd;
+    ddNow = dd;
+  });
+  const pct = (v) => '−' + (v * 100).toFixed(1).replace('.', ',') + ' %';
+  const first = sel.length ? sel[0].b : 0, last = sel.length ? sel[sel.length - 1].b : 0;
+  const chg = last - first - flows;
+  $('mStats').innerHTML =
+    '<div class="mstat"><div class="l">Ahora</div><div class="v num">' + money(a.equity, cur) + '</div></div>' +
+    '<div class="mstat"><div class="l">Resultado en el periodo</div><div class="v num" style="color:' + (chg >= 0 ? 'var(--g)' : 'var(--r)') + '">' + (sel.length > 1 ? money(chg, cur, true) : '—') + '</div></div>' +
+    '<div class="mstat"><div class="l">DD máximo en el periodo</div><div class="v num" style="color:var(--r)">' + (sel.length > 1 ? pct(ddMax) : '—') + '</div></div>' +
+    '<div class="mstat"><div class="l">Ahora desde el máximo</div><div class="v num" style="color:' + (ddNow < 0.0005 ? 'var(--g)' : 'var(--y)') + '">' + (sel.length > 1 ? (ddNow < 0.0005 ? 'En máximos' : pct(ddNow)) : '—') + '</div></div>';
+
+  drawChart(sel);
+  renderTrades(a);
+}
+
+function drawChart(sel) {
+  const svg = $('mSvg');
+  const W = svg.clientWidth || 800, H = svg.clientHeight || 380;
+  if (sel.length < 2) {
+    svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" fill="#9aa3bd" font-size="14" text-anchor="middle">Aún no hay historial para dibujar. Llegará cuando MT Monitor 1.10 envíe las operaciones de esta cuenta.</text>';
+    return;
+  }
+  const L = W < 520 ? 52 : 78, R = 10, T = 8, B = 26;
+  const pts = bucket(sel, Math.max(50, Math.floor((W - L - R) / 2)));
+  let mn = Math.min(...pts.map((p) => p.b)), mx = Math.max(...pts.map((p) => p.pk));
+  const pad = (mx - mn) * 0.06 || 1; mn -= pad; mx += pad;
+  const t0 = sel[0].t, t1 = sel[sel.length - 1].t, span = (t1 - t0) || 1;
+  const X = (t) => (L + (t - t0) / span * (W - L - R)).toFixed(1);
+  const Y = (v) => (T + (1 - (v - mn) / (mx - mn)) * (H - T - B)).toFixed(1);
+  const line = pts.map((p, i) => (i ? 'L' : 'M') + X(p.t) + ',' + Y(p.b)).join(' ');
+  const peakL = pts.map((p, i) => (i ? 'L' : 'M') + X(p.t) + ',' + Y(p.pk)).join(' ');
+  const dd = peakL + ' ' + pts.slice().reverse().map((p) => 'L' + X(p.t) + ',' + Y(p.b)).join(' ') + ' Z';
+  const area = line + ' L' + X(t1) + ',' + (H - B) + ' L' + X(t0) + ',' + (H - B) + ' Z';
+  const live = pts.filter((p) => p.k === 'e');
+  const livePath = live.length > 1 ? live.map((p, i) => (i ? 'L' : 'M') + X(p.t) + ',' + Y(p.b)).join(' ') : '';
+  const nf0 = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0, useGrouping: 'always' });
+  let g = '';
+  for (let i = 0; i <= 3; i++) {
+    const v = mn + (mx - mn) * (1 - i / 3), y = Y(v);
+    g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="#1a2240"/>';
+    g += '<text x="' + (L - 8) + '" y="' + (Number(y) + 4) + '" fill="#9aa3bd" font-size="12" text-anchor="end">' + nf0.format(v) + '</text>';
+  }
+  const nx = W < 520 ? 2 : 4;
+  for (let i = 0; i <= nx; i++) {
+    const t = t0 + span * i / nx;
+    g += '<text x="' + X(t) + '" y="' + (H - 6) + '" fill="#9aa3bd" font-size="12" text-anchor="' + (i === 0 ? 'start' : i === nx ? 'end' : 'middle') + '">' + esc(fmtDate(t, span > 200 * 86400e3)) + '</text>';
+  }
+  const cash = sel.filter((p, i) => p.k === 'c' && i > 0).map((p) => '<circle cx="' + X(p.t) + '" cy="' + Y(p.b) + '" r="5.5" fill="#ffc24a" stroke="#0a0d18" stroke-width="2"/>').join('');
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  svg.innerHTML = g +
+    '<path d="' + dd + '" fill="rgba(255,92,92,0.28)"/>' +
+    '<path d="' + peakL + '" fill="none" stroke="#ff7b7b" stroke-width="1" stroke-dasharray="4 4" opacity="0.7"/>' +
+    '<path d="' + area + '" fill="rgba(111,141,255,0.10)"/>' +
+    '<path d="' + line + '" fill="none" stroke="#6f8dff" stroke-width="2" stroke-linejoin="round"/>' +
+    (livePath ? '<path d="' + livePath + '" fill="none" stroke="#3ddc97" stroke-width="2.5" stroke-linejoin="round"/>' : '') +
+    cash +
+    '<line x1="' + L + '" x2="' + L + '" y1="' + T + '" y2="' + (H - B) + '" stroke="#1f2742"/>';
+}
+
+function renderTrades(a) {
+  const list = (S.trades[a.id] || []).slice(0, 10);
+  $('tTitle').textContent = 'Últimas 10 operaciones de ' + nameOf(a);
+  if (!list.length) {
+    $('tWins').textContent = '';
+    $('tWrap').innerHTML = '<div class="empty">Aún no hay operaciones cerradas registradas. Llegarán cuando MT Monitor 1.10 envíe el historial de esta cuenta.</div>';
+    return;
+  }
+  const wins = list.filter((x) => Number(x.result) > 0).length;
+  const total = list.reduce((s, x) => s + (Number(x.result) || 0), 0);
+  $('tWins').textContent = wins + ' de ' + list.length + ' ganadoras';
+  const px = (v, d) => v == null ? '—' : Number(v).toFixed(d ?? 5);
+  const when = (t) => new Date(t).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  $('tWrap').innerHTML = '<table class="tt num"><thead><tr>' +
+    '<th scope="col" style="width:14%">Cierre</th><th scope="col" style="width:11%">Activo</th><th scope="col" style="width:9%">Tipo</th><th scope="col" class="r" style="width:8%">Lotes</th><th scope="col" class="r" style="width:12%">Entrada</th><th scope="col" class="r" style="width:12%">Salida</th><th scope="col" style="width:17%">Motivo</th><th scope="col" class="r" style="width:17%">Resultado</th>' +
+    '</tr></thead><tbody>' + list.map((x) => {
+      const r = Number(x.result) || 0, buy = Number(x.dir) === 0;
+      return '<tr><td>' + esc(when(x.closed_at)) + '</td><td>' + esc(x.symbol) + '</td>' +
+        '<td style="font-weight:600;color:' + (buy ? '#6fa8ff' : '#ffa86b') + '">' + (buy ? 'Compra' : 'Venta') + '</td>' +
+        '<td class="r">' + Number(x.volume).toFixed(2) + '</td><td class="r">' + px(x.entry, x.digits) + '</td><td class="r">' + px(x.exit, x.digits) + '</td>' +
+        '<td style="color:#c3cbe0">' + esc(x.reason || '') + '</td>' +
+        '<td class="r" style="font-weight:600;color:' + (r > 0 ? 'var(--g)' : r < 0 ? 'var(--r)' : 'var(--mute)') + '">' + money(r, a.currency, true) + '</td></tr>';
+    }).join('') + '</tbody><tfoot><tr><th scope="row">Total</th><td><br></td><td><br></td><td><br></td><td><br></td><td><br></td><td><br></td>' +
+    '<td class="r" style="color:' + (total >= 0 ? 'var(--g)' : 'var(--r)') + '">' + money(total, a.currency, true) + '</td></tr></tfoot></table>';
 }
 
 function tick() {
@@ -327,9 +533,41 @@ async function loadHist() {
   S.hist = h;
 }
 
+async function loadBal(full) {
+  const since = full ? null : new Date(Date.now() - 4 * 86400e3).toISOString();
+  const rows = [];
+  for (let from = 0; from < 300000; from += 1000) {
+    let q = sb.from('balance_history').select('account_id,deal,ts,balance,kind');
+    if (since) q = q.gte('ts', since);
+    const r = await q.order('account_id').order('ts').order('deal').range(from, from + 999);
+    if (r.error) throw r.error;
+    rows.push(...r.data);
+    if (r.data.length < 1000) break;
+  }
+  if (full) S.balMap = {};
+  rows.forEach((x) => { (S.balMap[x.account_id] = S.balMap[x.account_id] || new Map()).set(String(x.deal), { t: Date.parse(x.ts), b: Number(x.balance), k: x.kind }); });
+  S.bal = {};
+  for (const id in S.balMap) S.bal[id] = [...S.balMap[id].values()].sort((x, y) => x.t - y.t);
+  S.balFullAt = full ? Date.now() : S.balFullAt;
+}
+
+async function loadTrades() {
+  const r = await sb.from('trades').select('*').order('closed_at', { ascending: false });
+  if (r.error) throw r.error;
+  const t = {};
+  (r.data || []).forEach((x) => { (t[x.account_id] = t[x.account_id] || []).push(x); });
+  S.trades = t;
+}
+
+async function loadExtra() {
+  const full = !S.balFullAt || Date.now() - S.balFullAt > BAL_FULL_MS;
+  await Promise.all([loadBal(full), loadTrades()]);
+}
+
 async function refresh(withHist) {
   try {
     if (withHist) await loadHist();
+    if (withHist === 'extra' || !S.balFullAt) await loadExtra().catch((e) => console.warn('historial', e));
     await loadState();
     S.lastOk = Date.now();
     showErr('');
@@ -347,7 +585,8 @@ function start() {
   $('login').classList.add('hidden');
   $('app').classList.remove('hidden');
   S.timers.forEach(clearInterval);
-  S.timers = [setInterval(() => refresh(false), POLL_MS), setInterval(() => refresh(true), HIST_MS), setInterval(tick, 1000)];
+  S.timers = [setInterval(() => refresh(false), POLL_MS), setInterval(() => refresh(true), HIST_MS), setInterval(() => refresh('extra'), EXTRA_MS), setInterval(tick, 1000)];
+  if (!S.ro) { S.ro = new ResizeObserver(() => { if (S.view) renderChart(); }); S.ro.observe($('mFig')); }
   refresh(true);
 }
 
@@ -368,7 +607,15 @@ document.addEventListener('click', async (ev) => {
     render();
     return;
   }
+  if (b.dataset.range !== undefined) {
+    S.range = Number(b.dataset.range);
+    try { localStorage.setItem('mtm-range', String(S.range)); } catch (e) {}
+    renderChart();
+    return;
+  }
+  if (b.id === 'mClose') { closeChart(); return; }
   const act = b.dataset.act, id = b.dataset.id;
+  if (act === 'chart') { openChart(id); return; }
   if (act === 'edit') {
     S.editing = id; render(true);
     const inp = document.getElementById('al-' + id);
@@ -393,6 +640,7 @@ document.addEventListener('click', async (ev) => {
 });
 
 document.addEventListener('keydown', (ev) => {
+  if (S.view && ev.key === 'Escape') { closeChart(); return; }
   if (!S.editing || !ev.target.matches('.edit input')) return;
   if (ev.key === 'Enter') document.querySelector('[data-act="save"]').click();
   if (ev.key === 'Escape') { S.editing = null; render(); }
@@ -403,6 +651,8 @@ $('readAll').addEventListener('click', async () => {
   if (r.error) { showErr('No se pudo marcar como leído: ' + r.error.message); return; }
   S.inbox = []; render();
 });
+
+$('modal').addEventListener('click', (ev) => { if (ev.target === $('modal')) closeChart(); });
 
 $('logout').addEventListener('click', async () => { await sb.auth.signOut(); showLogin(); });
 

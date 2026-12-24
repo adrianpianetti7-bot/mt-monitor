@@ -18,10 +18,10 @@
 //|     https://TU-PROYECTO.supabase.co   (si usas el Dashboard)     |
 //+------------------------------------------------------------------+
 #property copyright "MT Monitor"
-#property version   "1.00"
+#property version   "1.10"
 #property description "Monitor: dashboard, avisos de operaciones por Telegram y alarmas Healthchecks. No opera."
 
-#define MTM_VERSION "1.00"
+#define MTM_VERSION "1.10"
 
 //--- Parametros
 input group "General"
@@ -36,6 +36,7 @@ input string InpSupabaseURL  = "";     // Project URL de Supabase (https://xxxx.
 input string InpSupabaseKey  = "";     // Clave publishable de Supabase (sb_publishable_...)
 input string InpDashSecret   = "";     // Clave secreta de los EAs (la crea Claude con la base de datos)
 input int    InpHoraDia      = 8;      // Hora de Madrid en que empieza el "dia" (informe de +500)
+input bool   InpHistorial    = true;   // Enviar la curva historica y las ultimas 10 operaciones
 
 input group "Telegram"
 input bool   InpTelegram     = false;  // Enviar operaciones a Telegram
@@ -59,6 +60,16 @@ datetime g_lastStatus  = 0;
 string   g_ultimoEstado = "";
 int      g_lastDashCode = 0;
 int      g_lastHcCode   = 0;
+
+//--- Historial para el dashboard
+string   g_hist[];            // lotes de puntos de balance por enviar
+string   g_tradesJson  = "";  // ultimas 10 operaciones por enviar
+int      g_histTry     = 0;
+bool     g_histStarted = false;
+bool     g_histDone    = false;
+bool     g_histDirty   = false;
+datetime g_lastHist    = 0;
+datetime g_histWait    = 0;
 
 struct Track
   {
@@ -404,6 +415,254 @@ void Estado()
      }
   }
 
+
+//+------------------------------------------------------------------+
+//| Historial: curva de balance desde el inicio y ultimas 10          |
+//+------------------------------------------------------------------+
+bool AfectaBalance(const ulong tk)
+  {
+   long ty = HistoryDealGetInteger(tk, DEAL_TYPE);
+   return(ty != DEAL_TYPE_CREDIT && ty != DEAL_TYPE_BUY_CANCELED && ty != DEAL_TYPE_SELL_CANCELED);
+  }
+
+double ImporteDeal(const ulong tk)
+  {
+   return(HistoryDealGetDouble(tk, DEAL_PROFIT) + HistoryDealGetDouble(tk, DEAL_SWAP) +
+          HistoryDealGetDouble(tk, DEAL_COMMISSION) + HistoryDealGetDouble(tk, DEAL_FEE));
+  }
+
+string DashURL()
+  {
+   string url = InpSupabaseURL;
+   if(StringLen(url) > 0 && StringGetCharacter(url, StringLen(url) - 1) == '/')
+      url = StringSubstr(url, 0, StringLen(url) - 1);
+   return(url);
+  }
+
+string DashHeaders() { return("Content-Type: application/json\r\napikey: " + InpSupabaseKey + "\r\n"); }
+
+string DashCuenta()
+  {
+   return(JStr("p_secret", InpDashSecret) + "," +
+          JInt("p_login", AccountInfoInteger(ACCOUNT_LOGIN)) + "," +
+          JStr("p_server", AccountInfoString(ACCOUNT_SERVER)));
+  }
+
+void PushLote(const string lote)
+  {
+   int n = ArraySize(g_hist);
+   ArrayResize(g_hist, n + 1);
+   g_hist[n] = lote;
+  }
+
+// completo = true: desde la primera operacion; false: solo los ultimos 3 dias
+void PrepararHistorial(const bool completo)
+  {
+   ArrayResize(g_hist, 0);
+   g_tradesJson = "";
+   if(!HistorySelect(0, TimeTradeServer() + 3600))
+      return;
+   int  n   = HistoryDealsTotal();
+   long off = (long)MathRound((double)(TimeTradeServer() - TimeGMT()) / 900.0) * 900;   // servidor -> UTC
+
+   //--- 1) total de todo el historial, para cuadrar con el balance actual
+   double total = 0.0;
+   for(int i = 0; i < n; i++)
+     {
+      ulong tk = HistoryDealGetTicket(i);
+      if(tk == 0 || !AfectaBalance(tk))
+         continue;
+      total += ImporteDeal(tk);
+     }
+   double   run   = AccountInfoDouble(ACCOUNT_BALANCE) - total;   // 0 si el broker da el historial completo
+   datetime desde = completo ? 0 : TimeTradeServer() - 3 * 86400;
+
+   //--- 2) puntos de balance y datos para las ultimas operaciones
+   ulong  pid[];   double ppr[];  double pvol[];  long pty[];  double pcom[];   // entradas por posicion
+   ulong  oTk[];   double oEnt[]; int    oDir[];  double oCom[];                // salidas
+   string lote = "";
+   int    cnt  = 0;
+
+   for(int i = 0; i < n; i++)
+     {
+      ulong tk = HistoryDealGetTicket(i);
+      if(tk == 0)
+         continue;
+      long ty = HistoryDealGetInteger(tk, DEAL_TYPE);
+      if(ty == DEAL_TYPE_BUY || ty == DEAL_TYPE_SELL)
+        {
+         long   en  = HistoryDealGetInteger(tk, DEAL_ENTRY);
+         ulong  pos = (ulong)HistoryDealGetInteger(tk, DEAL_POSITION_ID);
+         double vol = HistoryDealGetDouble(tk, DEAL_VOLUME);
+         double pr  = HistoryDealGetDouble(tk, DEAL_PRICE);
+         int    k   = -1;
+         for(int q = ArraySize(pid) - 1; q >= 0; q--)
+            if(pid[q] == pos)
+              {
+               k = q;
+               break;
+              }
+         double prevVol = (k >= 0) ? pvol[k] : 0.0;
+         if(en == DEAL_ENTRY_OUT || en == DEAL_ENTRY_OUT_BY || en == DEAL_ENTRY_INOUT)
+           {
+            int m = ArraySize(oTk);
+            ArrayResize(oTk, m + 1); ArrayResize(oEnt, m + 1); ArrayResize(oDir, m + 1); ArrayResize(oCom, m + 1);
+            oTk[m]  = tk;
+            oEnt[m] = (k >= 0) ? ppr[k] : 0.0;
+            oDir[m] = (k >= 0) ? (pty[k] == DEAL_TYPE_BUY ? 0 : 1) : (ty == DEAL_TYPE_BUY ? 1 : 0);
+            oCom[m] = (k >= 0) ? pcom[k] : 0.0;
+            if(k >= 0)
+              {
+               pcom[k] = 0.0;
+               pvol[k] = MathMax(0.0, pvol[k] - vol);
+              }
+           }
+         if(en == DEAL_ENTRY_IN || en == DEAL_ENTRY_INOUT)
+           {
+            double v = (en == DEAL_ENTRY_INOUT) ? MathMax(0.0, vol - prevVol) : vol;   // en una inversion, solo la parte nueva
+            if(k < 0 || pvol[k] <= 0.0)
+              {
+               if(k < 0)
+                 {
+                  k = ArraySize(pid);
+                  ArrayResize(pid, k + 1); ArrayResize(ppr, k + 1); ArrayResize(pvol, k + 1); ArrayResize(pty, k + 1); ArrayResize(pcom, k + 1);
+                  pid[k] = pos;
+                 }
+               ppr[k]  = pr;
+               pvol[k] = v;
+               pty[k]  = ty;
+               pcom[k] = HistoryDealGetDouble(tk, DEAL_COMMISSION);
+              }
+            else
+              {
+               ppr[k]   = (ppr[k] * pvol[k] + pr * v) / (pvol[k] + v);   // precio medio (netting)
+               pvol[k] += v;
+               pcom[k] += HistoryDealGetDouble(tk, DEAL_COMMISSION);
+              }
+           }
+        }
+
+      if(!AfectaBalance(tk))
+         continue;
+      double amt = ImporteDeal(tk);
+      if(amt == 0.0)
+         continue;
+      run += amt;
+      datetime t = (datetime)HistoryDealGetInteger(tk, DEAL_TIME);
+      if(t < desde)
+         continue;
+      string kind = (ty == DEAL_TYPE_BUY || ty == DEAL_TYPE_SELL) ? "t" : (ty == DEAL_TYPE_BALANCE ? "c" : "o");
+      if(cnt > 0)
+         lote += ",";
+      lote += "[" + IntegerToString((long)tk) + "," + IntegerToString((long)t - off) + "," +
+              DoubleToString(run, 2) + ",\"" + kind + "\"]";
+      cnt++;
+      if(cnt >= 400)
+        {
+         PushLote(lote);
+         lote = "";
+         cnt  = 0;
+        }
+     }
+   if(cnt > 0)
+      PushLote(lote);
+
+   //--- 3) ultimas 10 operaciones cerradas (la mas reciente primero)
+   string js = "";
+   int    no = ArraySize(oTk);
+   for(int j = no - 1, c = 0; j >= 0 && c < 10; j--, c++)
+     {
+      ulong  tk  = oTk[j];
+      string sym = HistoryDealGetString(tk, DEAL_SYMBOL);
+      int    dg  = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+      if(dg <= 0)
+         dg = 5;
+      double res = ImporteDeal(tk) + oCom[j];
+      datetime t = (datetime)HistoryDealGetInteger(tk, DEAL_TIME);
+      if(c > 0)
+         js += ",";
+      js += "[" + IntegerToString((long)tk) + "," + IntegerToString((long)t - off) + ",\"" + JsonEsc(sym) + "\"," +
+            IntegerToString(oDir[j]) + "," + DoubleToString(HistoryDealGetDouble(tk, DEAL_VOLUME), 2) + "," +
+            DoubleToString(oEnt[j], dg) + "," + DoubleToString(HistoryDealGetDouble(tk, DEAL_PRICE), dg) + "," +
+            IntegerToString(dg) + ",\"" + JsonEsc(Motivo(HistoryDealGetInteger(tk, DEAL_REASON))) + "\"," +
+            DoubleToString(res, 2) + "]";
+     }
+   g_tradesJson = "[" + js + "]";
+  }
+
+// Un paso por segundo: envia un lote, o las operaciones, o prepara el siguiente envio
+void PasoHistorial(const datetime now)
+  {
+   if(!g_dash || !InpHistorial || g_lastDashCode < 200 || g_lastDashCode >= 300 || now < g_histWait)
+      return;
+
+   string r;
+   if(ArraySize(g_hist) > 0)
+     {
+      int code = Post(DashURL() + "/rest/v1/rpc/mt_history", DashHeaders(),
+                      "{" + DashCuenta() + ",\"p_points\":[" + g_hist[0] + "]}", r);
+      if(code >= 200 && code < 300)
+        {
+         int n = ArraySize(g_hist);
+         for(int i = 1; i < n; i++)
+            g_hist[i - 1] = g_hist[i];
+         ArrayResize(g_hist, n - 1);
+         g_histTry = 0;
+        }
+      else if(++g_histTry >= 5)
+        {
+         Print("MTMonitor: no se pudo enviar el historial (", code, " ", r, "). Se reintenta en 5 minutos.");
+         ArrayResize(g_hist, 0);
+         g_tradesJson  = "";
+         g_histTry     = 0;
+         g_histStarted = g_histDone;
+         g_histWait    = now + 300;
+        }
+      return;
+     }
+
+   if(g_tradesJson != "")
+     {
+      int code = Post(DashURL() + "/rest/v1/rpc/mt_trades", DashHeaders(),
+                      "{" + DashCuenta() + ",\"p_trades\":" + g_tradesJson + "}", r);
+      if(code >= 200 && code < 300)
+        {
+         g_tradesJson = "";
+         g_histTry    = 0;
+         if(!g_histDone)
+           {
+            g_histDone = true;
+            Print("MTMonitor: historial enviado al dashboard.");
+           }
+        }
+      else if(++g_histTry >= 5)
+        {
+         Print("MTMonitor: no se pudieron enviar las ultimas operaciones (", code, " ", r, ").");
+         g_tradesJson  = "";
+         g_histTry     = 0;
+         g_histStarted = g_histDone;
+         g_histWait    = now + 300;
+        }
+      return;
+     }
+
+   if(!g_histStarted)
+     {
+      g_histStarted = true;
+      g_lastHist    = now;
+      PrepararHistorial(true);
+      Print("MTMonitor: enviando el historial completo al dashboard (", ArraySize(g_hist), " lotes)...");
+      return;
+     }
+
+   if(g_histDone && (g_histDirty || now - g_lastHist >= 900))
+     {
+      g_histDirty = false;
+      g_lastHist  = now;
+      PrepararHistorial(false);
+     }
+  }
+
 //+------------------------------------------------------------------+
 //| Telegram: seguimiento de posiciones                              |
 //+------------------------------------------------------------------+
@@ -616,6 +875,13 @@ int OnInit()
    g_lastDashCode = 0;
    g_lastHcCode   = 0;
    g_lastStatus   = 0;
+   ArrayResize(g_hist, 0);
+   g_tradesJson  = "";
+   g_histTry     = 0;
+   g_histStarted = false;
+   g_histDone    = false;
+   g_histDirty   = false;
+   g_histWait    = 0;
 
    //--- Dashboard
    g_dash = InpDashboard;
@@ -727,6 +993,9 @@ void OnTimer()
       Estado();
      }
 
+   //--- Historial para el dashboard
+   PasoHistorial(now);
+
    if(!g_tg)
       return;
 
@@ -763,6 +1032,8 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
                         const MqlTradeRequest &request,
                         const MqlTradeResult &result)
   {
+   if(trans.type == TRADE_TRANSACTION_DEAL_ADD)
+      g_histDirty = true;   // refrescar curva y ultimas operaciones
    if(!g_tg)
       return;
    switch(trans.type)
