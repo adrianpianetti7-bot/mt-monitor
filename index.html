@@ -439,7 +439,7 @@ function drawChart(sel) {
   const L = W < 520 ? 52 : 78, R = 10, T = 8, B = 26;
   const pts = bucket(sel, Math.max(50, Math.floor((W - L - R) / 2)));
   let mn = Math.min(...pts.map((p) => p.b)), mx = Math.max(...pts.map((p) => p.pk));
-  const pad = (mx - mn) * 0.06 || 1; mn -= pad; mx += pad;
+  const pad = Math.max((mx - mn) * 0.06, Math.abs(mx) * 0.002, 1); mn -= pad; mx += pad;
   const t0 = sel[0].t, t1 = sel[sel.length - 1].t, span = (t1 - t0) || 1;
   const X = (t) => (L + (t - t0) / span * (W - L - R)).toFixed(1);
   const Y = (v) => (T + (1 - (v - mn) / (mx - mn)) * (H - T - B)).toFixed(1);
