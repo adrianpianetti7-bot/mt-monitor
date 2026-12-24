@@ -108,7 +108,15 @@ body.lock{overflow:hidden}
 .rbtn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .mstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:10px}
 .mstat{background:var(--cell);border-radius:12px;padding:12px 14px}.mstat .l{color:var(--mute);font-size:12px}.mstat .v{font:600 20px "Space Grotesk",sans-serif;white-space:nowrap}
-.mfig{position:relative;height:min(400px,55vh)}.mfig svg{position:absolute;inset:0;width:100%;height:100%}
+.mfig{position:relative;height:min(420px,56vh);border-radius:14px;background:radial-gradient(120% 90% at 50% 0%,rgba(111,141,255,.07),transparent 70%)}
+.mfig svg{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y}
+.ctip{position:absolute;pointer-events:none;background:rgba(10,13,24,.94);border:1px solid #2c3760;border-radius:10px;padding:8px 10px;font-size:12.5px;line-height:1.4;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.4);z-index:2}
+.ctip b{font:600 15px "Space Grotesk",sans-serif;display:block}
+.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:draw 1.1s ease-out forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.halo{animation:halo 2s ease-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes halo{from{opacity:.55;transform:scale(.6)}to{opacity:0;transform:scale(2.2)}}
+@media (prefers-reduced-motion:reduce){.draw{animation:none;stroke-dashoffset:0}.halo{animation:none;opacity:.25}}
 .legend{display:flex;flex-wrap:wrap;gap:8px 22px;color:#c3cbe0;font-size:13px}.legend span{display:flex;align-items:center;gap:8px}
 .tscroll{overflow-x:auto}
 .tt{width:100%;min-width:820px;border-collapse:separate;border-spacing:0;font-size:14px}
@@ -176,7 +184,7 @@ body.lock{overflow:hidden}
       </div>
     </div>
     <div class="mstats" id="mStats"></div>
-    <div class="mfig" id="mFig"><svg id="mSvg" aria-hidden="true"></svg></div>
+    <div class="mfig" id="mFig"><svg id="mSvg" aria-hidden="true"></svg><div class="ctip hidden" id="cTip"></div></div>
     <div class="legend">
       <span><span style="width:22px;height:3px;background:#6f8dff;border-radius:2px"></span>Balance (operaciones cerradas)</span>
       <span><span style="width:22px;height:3px;background:#3ddc97;border-radius:2px"></span>Equity real (últimas 24 h)</span>
@@ -251,22 +259,48 @@ function bucket(pts, n) {
   return out;
 }
 
+// Curva suave que no se pasa de los puntos (monotona)
+function smoothPath(xy, cont) {
+  const n = xy.length, f = (v) => v.toFixed(1);
+  if (!n) return '';
+  let d = (cont ? 'L' : 'M') + f(xy[0][0]) + ',' + f(xy[0][1]);
+  if (n < 3) { for (let i = 1; i < n; i++) d += ' L' + f(xy[i][0]) + ',' + f(xy[i][1]); return d; }
+  const dx = [], m = [], t = [];
+  for (let i = 0; i < n - 1; i++) { dx[i] = xy[i + 1][0] - xy[i][0]; m[i] = dx[i] ? (xy[i + 1][1] - xy[i][1]) / dx[i] : 0; }
+  t[0] = m[0]; t[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (!m[i]) { t[i] = 0; t[i + 1] = 0; continue; }
+    const a = t[i] / m[i], b = t[i + 1] / m[i], h = a * a + b * b;
+    if (h > 9) { const k = 3 / Math.sqrt(h); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+  }
+  for (let i = 0; i < n - 1; i++) {
+    const h = dx[i] / 3;
+    d += ' C' + f(xy[i][0] + h) + ',' + f(xy[i][1] + t[i] * h) + ' ' + f(xy[i + 1][0] - h) + ',' + f(xy[i + 1][1] - t[i + 1] * h) + ' ' + f(xy[i + 1][0]) + ',' + f(xy[i + 1][1]);
+  }
+  return d;
+}
+
 const fmtDate = (t, y) => new Date(t).toLocaleDateString('es-ES', y ? { day: 'numeric', month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short' });
 
 function spark(a, stale) {
   const all = seriesOf(a);
-  const pts = bucket(all, 60);
-  const color = stale ? '#5a6488' : '#6f8dff';
-  let d = 'M0,15 L120,15', area = '';
+  const pts = bucket(all, 50);
+  const up = pts.length < 2 || pts[pts.length - 1].b >= pts[0].b;
+  const c1 = stale ? '#5a6488' : up ? '#6f8dff' : '#ff9f6b';
+  const gid = 'sg' + String(a.id).replace(/[^a-zA-Z0-9]/g, '');
+  let d = 'M0,20 L300,20', area = '';
   if (pts.length >= 2) {
     const mn = Math.min(...pts.map((p) => p.b)), mx = Math.max(...pts.map((p) => p.b)), r = (mx - mn) || 1;
     const t0 = pts[0].t, span = (pts[pts.length - 1].t - t0) || 1;
-    d = pts.map((p, i) => (i ? 'L' : 'M') + ((p.t - t0) / span * 120).toFixed(1) + ',' + (27 - (p.b - mn) / r * 24).toFixed(1)).join(' ');
-    area = '<path d="' + d + ' L120,30 L0,30 Z" fill="rgba(111,141,255,0.14)"/>';
+    const xy = pts.map((p) => [(p.t - t0) / span * 300, 52 - (p.b - mn) / r * 46]);
+    d = smoothPath(xy);
+    area = '<path d="' + d + ' L300,60 L0,60 Z" fill="url(#' + gid + ')"/>';
   }
   const since = (S.bal[a.id] && S.bal[a.id].length) ? 'Desde ' + fmtDate(S.bal[a.id][0].t, true) : 'Últimas 24 h';
   return '<button class="sparkbtn" type="button" data-act="chart" data-id="' + esc(a.id) + '" aria-label="Ver gráfico de ' + esc(nameOf(a)) + '">' +
-    '<svg class="spark" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true">' + area + '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>' +
+    '<svg class="spark" viewBox="0 0 300 60" preserveAspectRatio="none" style="height:48px" aria-hidden="true"><defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + c1 + '" stop-opacity=".42"/><stop offset="1" stop-color="' + c1 + '" stop-opacity="0"/></linearGradient></defs>' +
+    area + '<path d="' + d + '" fill="none" stroke="' + c1 + '" stroke-width="2" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>' +
     '<span class="sparkcap"><span>' + esc(since) + '</span><span>Ver gráfico ↗</span></span></button>';
 }
 
@@ -369,13 +403,14 @@ function render(force) {
   $('unread').textContent = S.inbox.length;
   $('noMsgs').classList.toggle('hidden', S.inbox.length > 0);
   $('readAll').classList.toggle('hidden', S.inbox.length === 0);
-  if (S.view) renderChart();
+  if (S.view && $('cTip').classList.contains('hidden')) renderChart();
   tick();
 }
 
 
 function openChart(id) {
   S.view = id;
+  S.animate = true;
   try { S.range = Number(localStorage.getItem('mtm-range') || 0); } catch (e) { S.range = 0; }
   $('modal').classList.remove('hidden');
   document.body.classList.add('lock');
@@ -430,47 +465,103 @@ function renderChart() {
 }
 
 function drawChart(sel) {
-  const svg = $('mSvg');
+  const svg = $('mSvg'), tip = $('cTip');
+  tip.classList.add('hidden');
   const W = svg.clientWidth || 800, H = svg.clientHeight || 380;
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
   if (sel.length < 2) {
-    svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" fill="#9aa3bd" font-size="14" text-anchor="middle">Aún no hay historial para dibujar. Llegará cuando MT Monitor 1.10 envíe las operaciones de esta cuenta.</text>';
+    S.chart = null;
+    svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" fill="#9aa3bd" font-size="14" text-anchor="middle">Aún no hay historial para dibujar en este periodo.</text>';
     return;
   }
-  const L = W < 520 ? 52 : 78, R = 10, T = 8, B = 26;
-  const pts = bucket(sel, Math.max(50, Math.floor((W - L - R) / 2)));
+  const L = W < 520 ? 50 : 76, R = W < 520 ? 12 : 18, T = 30, B = 28;
+  const pts = bucket(sel, Math.max(40, Math.floor((W - L - R) / 3)));
   let mn = Math.min(...pts.map((p) => p.b)), mx = Math.max(...pts.map((p) => p.pk));
-  const pad = Math.max((mx - mn) * 0.06, Math.abs(mx) * 0.002, 1); mn -= pad; mx += pad;
+  const pad = Math.max((mx - mn) * 0.08, Math.abs(mx) * 0.002, 1); mn -= pad; mx += pad;
   const t0 = sel[0].t, t1 = sel[sel.length - 1].t, span = (t1 - t0) || 1;
-  const X = (t) => (L + (t - t0) / span * (W - L - R)).toFixed(1);
-  const Y = (v) => (T + (1 - (v - mn) / (mx - mn)) * (H - T - B)).toFixed(1);
-  const line = pts.map((p, i) => (i ? 'L' : 'M') + X(p.t) + ',' + Y(p.b)).join(' ');
-  const peakL = pts.map((p, i) => (i ? 'L' : 'M') + X(p.t) + ',' + Y(p.pk)).join(' ');
-  const dd = peakL + ' ' + pts.slice().reverse().map((p) => 'L' + X(p.t) + ',' + Y(p.b)).join(' ') + ' Z';
-  const area = line + ' L' + X(t1) + ',' + (H - B) + ' L' + X(t0) + ',' + (H - B) + ' Z';
+  const X = (t) => L + (t - t0) / span * (W - L - R);
+  const Y = (v) => T + (1 - (v - mn) / (mx - mn)) * (H - T - B);
+  const xy = pts.map((p) => [X(p.t), Y(p.b)]);
+  const line = smoothPath(xy);
+  const up = sel[sel.length - 1].b >= sel[0].b;
+  const cA = up ? '#4f7bff' : '#ff7a59', cB = up ? '#39d0ff' : '#ffb36b';
+  const peakL = pts.map((p, i) => (i ? 'L' : 'M') + X(p.t).toFixed(1) + ',' + Y(p.pk).toFixed(1)).join(' ');
+  const dd = peakL + ' ' + smoothPath(xy.slice().reverse(), true) + ' Z';
+  const area = line + ' L' + X(t1).toFixed(1) + ',' + (H - B) + ' L' + X(t0).toFixed(1) + ',' + (H - B) + ' Z';
   const live = pts.filter((p) => p.k === 'e');
-  const livePath = live.length > 1 ? live.map((p, i) => (i ? 'L' : 'M') + X(p.t) + ',' + Y(p.b)).join(' ') : '';
+  const livePath = live.length > 1 ? smoothPath(live.map((p) => [X(p.t), Y(p.b)])) : '';
   const nf0 = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0, useGrouping: 'always' });
-  let g = '';
-  for (let i = 0; i <= 3; i++) {
-    const v = mn + (mx - mn) * (1 - i / 3), y = Y(v);
-    g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="#1a2240"/>';
-    g += '<text x="' + (L - 8) + '" y="' + (Number(y) + 4) + '" fill="#9aa3bd" font-size="12" text-anchor="end">' + nf0.format(v) + '</text>';
+  const anim = S.animate ? ' class="draw" pathLength="1"' : '';
+  S.animate = false;
+
+  let g = '<defs>' +
+    '<linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + cA + '" stop-opacity=".34"/><stop offset=".7" stop-color="' + cA + '" stop-opacity=".06"/><stop offset="1" stop-color="' + cA + '" stop-opacity="0"/></linearGradient>' +
+    '<linearGradient id="gLine" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="' + cA + '"/><stop offset="1" stop-color="' + cB + '"/></linearGradient>' +
+    '<linearGradient id="gDD" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5c5c" stop-opacity=".5"/><stop offset="1" stop-color="#ff5c5c" stop-opacity=".12"/></linearGradient>' +
+    '<filter id="glow" x="-5%" y="-20%" width="110%" height="140%"><feGaussianBlur stdDeviation="5"/></filter></defs>';
+  for (let i = 0; i <= 4; i++) {
+    const v = mn + (mx - mn) * (1 - i / 4), y = Y(v).toFixed(1);
+    g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="#1c2443" stroke-dasharray="2 6"/>';
+    g += '<text x="' + (L - 10) + '" y="' + (Number(y) + 4) + '" fill="#7d86a3" font-size="11.5" text-anchor="end">' + nf0.format(v) + '</text>';
   }
-  const nx = W < 520 ? 2 : 4;
+  const nx = W < 520 ? 2 : 5;
   for (let i = 0; i <= nx; i++) {
     const t = t0 + span * i / nx;
-    g += '<text x="' + X(t) + '" y="' + (H - 6) + '" fill="#9aa3bd" font-size="12" text-anchor="' + (i === 0 ? 'start' : i === nx ? 'end' : 'middle') + '">' + esc(fmtDate(t, span > 200 * 86400e3)) + '</text>';
+    g += '<text x="' + X(t).toFixed(1) + '" y="' + (H - 8) + '" fill="#7d86a3" font-size="11.5" text-anchor="' + (i === 0 ? 'start' : i === nx ? 'end' : 'middle') + '">' + esc(fmtDate(t, span > 200 * 86400e3)) + '</text>';
   }
-  const cash = sel.filter((p, i) => p.k === 'c' && i > 0).map((p) => '<circle cx="' + X(p.t) + '" cy="' + Y(p.b) + '" r="5.5" fill="#ffc24a" stroke="#0a0d18" stroke-width="2"/>').join('');
-  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  const cash = sel.filter((p, i) => p.k === 'c' && i > 0).map((p) => '<circle cx="' + X(p.t).toFixed(1) + '" cy="' + Y(p.b).toFixed(1) + '" r="5" fill="#ffc24a" stroke="#10162b" stroke-width="2.5"/>').join('');
+
+  // punto actual con su valor
+  const lp = sel[sel.length - 1], lx = X(lp.t), ly = Y(lp.b);
+  const label = money(lp.b, (S.accounts.find((x) => x.id === S.view) || {}).currency);
+  const lw = label.length * 7.4 + 18, bx = Math.max(L, Math.min(lx - lw - 12, W - R - lw)), by = Math.max(2, Math.min(ly - 13, H - B - 26));
+
   svg.innerHTML = g +
-    '<path d="' + dd + '" fill="rgba(255,92,92,0.28)"/>' +
-    '<path d="' + peakL + '" fill="none" stroke="#ff7b7b" stroke-width="1" stroke-dasharray="4 4" opacity="0.7"/>' +
-    '<path d="' + area + '" fill="rgba(111,141,255,0.10)"/>' +
-    '<path d="' + line + '" fill="none" stroke="#6f8dff" stroke-width="2" stroke-linejoin="round"/>' +
-    (livePath ? '<path d="' + livePath + '" fill="none" stroke="#3ddc97" stroke-width="2.5" stroke-linejoin="round"/>' : '') +
+    '<path d="' + area + '" fill="url(#gArea)"/>' +
+    '<path d="' + dd + '" fill="url(#gDD)"/>' +
+    '<path d="' + peakL + '" fill="none" stroke="#ff8a8a" stroke-width="1" stroke-dasharray="3 5" opacity=".55"/>' +
+    '<path d="' + line + '" fill="none" stroke="url(#gLine)" stroke-width="7" opacity=".35" filter="url(#glow)"/>' +
+    '<path d="' + line + '"' + anim + ' fill="none" stroke="url(#gLine)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>' +
+    (livePath ? '<path d="' + livePath + '" fill="none" stroke="#3ddc97" stroke-width="2.6" stroke-linecap="round"/>' : '') +
     cash +
-    '<line x1="' + L + '" x2="' + L + '" y1="' + T + '" y2="' + (H - B) + '" stroke="#1f2742"/>';
+    '<circle class="halo" cx="' + lx.toFixed(1) + '" cy="' + ly.toFixed(1) + '" r="9" fill="' + cB + '"/>' +
+    '<circle cx="' + lx.toFixed(1) + '" cy="' + ly.toFixed(1) + '" r="4.5" fill="' + cB + '" stroke="#0a0d18" stroke-width="2"/>' +
+    '<rect x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + lw.toFixed(0) + '" height="24" rx="7" fill="#0a0d18" stroke="' + cB + '" stroke-opacity=".6"/>' +
+    '<text x="' + (bx + lw / 2).toFixed(1) + '" y="' + (by + 16.5).toFixed(1) + '" fill="#e8ecf8" font-size="12.5" font-weight="600" text-anchor="middle">' + esc(label) + '</text>' +
+    '<g id="cHover" style="display:none"><line id="cHl" y1="' + T + '" y2="' + (H - B) + '" stroke="#c3d0ff" stroke-opacity=".35" stroke-dasharray="3 4"/><circle id="cHd" r="5" fill="#e8ecf8" stroke="' + cA + '" stroke-width="2.5"/></g>' +
+    '<rect id="cHit" x="' + L + '" y="0" width="' + (W - L - R) + '" height="' + H + '" fill="transparent"/>';
+  S.chart = { sel, X, Y, L, R, W, H, t0, span };
+}
+
+function chartHover(ev) {
+  const c = S.chart, svg = $('mSvg'), tip = $('cTip');
+  if (!c) return;
+  const r = svg.getBoundingClientRect(), x = ev.clientX - r.left;
+  const t = c.t0 + Math.max(0, Math.min(1, (x - c.L) / (c.W - c.L - c.R))) * c.span;
+  let lo = 0, hi = c.sel.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (c.sel[mid].t < t) lo = mid; else hi = mid; }
+  const p = Math.abs(c.sel[lo].t - t) < Math.abs(c.sel[hi].t - t) ? c.sel[lo] : c.sel[hi];
+  const px = c.X(p.t), py = c.Y(p.b);
+  const hv = document.getElementById('cHover');
+  hv.style.display = '';
+  document.getElementById('cHl').setAttribute('x1', px); document.getElementById('cHl').setAttribute('x2', px);
+  document.getElementById('cHd').setAttribute('cx', px); document.getElementById('cHd').setAttribute('cy', py);
+  const a = S.accounts.find((x) => x.id === S.view) || {};
+  const ddp = p.pk > 0 ? (p.pk - p.b) / p.pk : 0;
+  tip.innerHTML = '<span style="color:#9aa3bd">' + esc(new Date(p.t).toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })) + '</span>' +
+    '<b class="num">' + money(p.b, a.currency) + '</b>' +
+    '<span style="color:' + (ddp < 0.0005 ? 'var(--g)' : 'var(--r)') + '">' + (ddp < 0.0005 ? 'En máximos' : '−' + (ddp * 100).toFixed(1).replace('.', ',') + ' % desde el máximo') + '</span>' +
+    (p.k === 'c' ? '<br><span style="color:var(--y)">Depósito o retirada</span>' : p.k === 'e' ? '<br><span style="color:var(--g)">Equity real</span>' : '');
+  tip.classList.remove('hidden');
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  tip.style.left = Math.max(4, Math.min(px + 14 + tw > c.W ? px - tw - 14 : px + 14, c.W - tw - 4)) + 'px';
+  tip.style.top = Math.max(4, Math.min(py - th - 12, c.H - th - 4)) + 'px';
+}
+
+function chartLeave() {
+  const hv = document.getElementById('cHover');
+  if (hv) hv.style.display = 'none';
+  $('cTip').classList.add('hidden');
 }
 
 function renderTrades(a) {
@@ -609,6 +700,7 @@ document.addEventListener('click', async (ev) => {
   }
   if (b.dataset.range !== undefined) {
     S.range = Number(b.dataset.range);
+    S.animate = true;
     try { localStorage.setItem('mtm-range', String(S.range)); } catch (e) {}
     renderChart();
     return;
@@ -653,6 +745,9 @@ $('readAll').addEventListener('click', async () => {
 });
 
 $('modal').addEventListener('click', (ev) => { if (ev.target === $('modal')) closeChart(); });
+$('mSvg').addEventListener('pointermove', chartHover);
+$('mSvg').addEventListener('pointerdown', chartHover);
+$('mSvg').addEventListener('pointerleave', chartLeave);
 
 $('logout').addEventListener('click', async () => { await sb.auth.signOut(); showLogin(); });
 
